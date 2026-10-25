@@ -35,8 +35,9 @@ static inline void reap()
 }
 
 ///Shell I/O and related functions (add more as appropriate)
-void read_command_line(char line[]);
-void construct_shell_prompt(char shell_prompt[]);
+///Updated read_command_line
+void read_command_line(char line[], char lwd[]);
+void construct_shell_prompt(char shell_prompt[], char lwd[]);
 void parse_command(char line[], char *args[], int *argsc);
 
 ///Checks whether a command contains an input or output redirection operator.
@@ -63,3 +64,9 @@ void launch_program(char *args[], int argsc);
 ///Finds the position of a redirection operator in the argument array.
 ///Returns the index if found, otherwise returns -1.
 int find_redirection_operator(char *args[], int argsc);
+
+void run_cd(char *args[], int argsc, char lwd[]);
+
+int is_cd(char line[]);
+
+void init_lwd(char lwd[]);
