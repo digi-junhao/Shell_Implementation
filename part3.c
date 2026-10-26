@@ -1,54 +1,30 @@
-
 #include "s3.h"
 
-/*
- * The directory displayed in the prompt is kept in lwd by main.
- * The previous directory is separate, because the shell needs both the
- * current path (for the prompt) and the previous path (for "cd -").
- */
-static char previous_directory[MAX_PROMPT_LEN - 6];
-static int previous_directory_exists = 0;
-
-/*When this function occurs, the path of the current working
-directory is copied onto lwd
-*/
-
+///Initialises lwd (the previous working directory) with the current directory,
+///so "cd -" has a valid directory to go to even before the first cd.
 void init_lwd(char lwd[])
 {
     if (getcwd(lwd, MAX_PROMPT_LEN - 6) == NULL)
     {
-        perror("failed to retreive working directory");
+        perror("getcwd");
         exit(1);
     }
 }
 
-// Return 1 only when the first token is exactly "cd".
-#include <ctype.h>
-
+///function returns 1 if the first word is exactly cd and 0 if else
 int is_cd(char line[])
 {
     int i = 0;
 
-    // Skip leading whitespace
-    while (isspace((unsigned char)line[i]))
+    ///Skip the spaces before an actual character appears
+    while (line[i] == ' ')
     {
         i++;
     }
 
-    // Check first character
-    if (line[i] != 'c')
-    {
-        return 0;
-    }
-    
-    // Check second character
-    if (line[i + 1] != 'd')
-    {
-        return 0;
-    }
-    // Check that "cd" ends or is followed by whitespace
-    if (line[i + 2] == '\0' ||
-        isspace((unsigned char)line[i + 2]))
+    ///"cd" must be followed by a space or the end of the line.
+    if (line[i] == 'c' && line[i + 1] == 'd' &&
+        (line[i + 2] == ' ' || line[i + 2] == '\0'))
     {
         return 1;
     }
@@ -56,21 +32,15 @@ int is_cd(char line[])
     return 0;
 }
 
-/*
- * Execute cd in the shell process. Return to main after handling it.
- * lwd is refreshed to the new current directory so the next prompt is right.
- */
+///Runs cd inside the shell process itself:
+///lwd holds the previous working directory, used by "cd -".
 void run_cd(char *args[], int argsc, char lwd[])
 {
     char current_directory[MAX_PROMPT_LEN - 6];
-    char destination[MAX_PROMPT_LEN - 6];
-    const char *target;
+    int saved_current = 1;
+    char lwd_destination[MAX_PROMPT_LEN - 6];
+    char *target;
     int change_to_previous = 0;
-
-    if (argsc == 0 || args[0] == NULL || strcmp(args[0], "cd") != 0)
-    {
-        return;
-    }
 
     if (argsc > 2)
     {
@@ -78,63 +48,56 @@ void run_cd(char *args[], int argsc, char lwd[])
         return;
     }
 
-    /* Save the current directory before attempting to change it. */
+    ///Save the current working directory onto a local array
     if (getcwd(current_directory, sizeof(current_directory)) == NULL)
     {
-        perror("cd: getcwd");
-        return;
+        saved_current = 0;
     }
 
+    ///case if cd is on its own
     if (argsc == 1)
     {
-        /* Bare "cd" means the HOME directory. */
+      
         target = getenv("HOME");
-        if (target == NULL || target[0] == '\0')
+        if (target == NULL)
         {
-            fprintf(stderr, "cd: HOME is not set\n");
+            fprintf(stderr, "cd: HOME not set\n");
             return;
         }
     }
+
+    ///case for cd - , where you want to go back to previous directory
     else if (strcmp(args[1], "-") == 0)
     {
-        if (!previous_directory_exists)
-        {
-            fprintf(stderr, "cd: previous directory not set\n");
-            return;
-        }
-
-        /* Copy the path so the target remains safe while state is updated. */
-        snprintf(destination, sizeof(destination), "%s", previous_directory);
-        target = destination;
+        ///The target directory is the previous directory
+        strcpy(lwd_destination, lwd);
+        target = lwd_destination;
         change_to_previous = 1;
     }
+
     else
     {
         target = args[1];
     }
 
-    /* chdir must run in this shell process, not in a forked child. */
+
+        ///Prints e.g. "cd: nowhere: No such file or directory"
     if (chdir(target) == -1)
     {
-        perror("cd");
+        fprintf(stderr, "cd: ");
+        perror(target);
         return;
     }
 
-    /* Keep the old current directory for the next "cd -". */
-    snprintf(previous_directory, sizeof(previous_directory), "%s",
-             current_directory);
-    previous_directory_exists = 1;
-
-    /* Refresh the path used by the prompt. */
-    if (getcwd(lwd, MAX_PROMPT_LEN - 6) == NULL)
+    ///Only update the previous directory once the change has succeeded.
+    if (saved_current)
     {
-        perror("cd: getcwd");
-        return;
+        strcpy(lwd, current_directory);
     }
 
-    /* Common shell behaviour: "cd -" also prints the destination. */
+    ///"cd -" prints the directory it moved to.
     if (change_to_previous)
     {
-        printf("%s\n", lwd);
+        printf("%s\n", target);
     }
 }

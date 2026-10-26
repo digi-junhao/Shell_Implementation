@@ -22,7 +22,7 @@ void launch_program(char *args[], int argsc)
         return;
     }
 
-    // 2. Built-in command: exit the shell itself. If the arguement is exit it will return
+    // 2. Built-in command to exit the shell itself
     if (strcmp(args[ARG_PROGNAME], "exit") == 0)
     {
         exit(0);
@@ -43,10 +43,8 @@ void launch_program(char *args[], int argsc)
     }
     else
     {
-        // Parent process
-        // printf("You are currently in parent process with %d\n", return_val);
-        // This reaps child and returns information about reaped child
-        return_val = wait(NULL);
+        return;
+        // wait() function is not needed to reap is not needed as it is called in main.
     }
 
     // Parent returns to main(), ready to read another command

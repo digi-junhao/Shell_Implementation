@@ -1,38 +1,38 @@
 #include "s3.h"
 
-//shell prompt contruction
-void construct_shell_prompt(char shell_prompt[], char lwd[])
+///This function build the current working directory and outputs it to the terminal
+///lwd holds the previous directory and must not be overwritten here.
+void construct_shell_prompt(char shell_out[])
 {
-    // Get the current working directory.
-    if (getcwd(lwd, MAX_PROMPT_LEN - 6) == NULL)
+    char cwd[MAX_PROMPT_LEN - 6];
+
+    if (getcwd(cwd, MAX_PROMPT_LEN - 6) == NULL)
     {
         perror("getcwd");
-        snprintf(shell_prompt, MAX_PROMPT_LEN, "[s3]$ ");
+        strcpy(shell_out, "[]s3$ ");
         return;
     }
 
-    // Construct the prompt using the current directory.
-    snprintf(shell_prompt, MAX_PROMPT_LEN, "[%s s3]$ ", lwd);
+    snprintf(shell_out, MAX_PROMPT_LEN, "[%s]s3$ ", cwd);
 }
 
-
-/* Function has been updated for part 3. It will print shell 
-prompt as before but will also print current working directors.
-Reads input as before*/
-
-void read_command_line(char line[], char lwd[])
+///Prints the prompt and reads one line of input.
+///lwd is kept as a parameter because the provided main passes it.
+void read_command_line(char line[])
 {
-    char shell_prompt[MAX_PROMPT_LEN];
+    char shell_out[MAX_PROMPT_LEN];
 
-    construct_shell_prompt(shell_prompt, lwd);
-    printf("%s", shell_prompt);
+    construct_shell_prompt(shell_out);
+    printf("%s", shell_out);
+    //new function is added to force any text waiting in the output buffer to be displayed on terminal
     fflush(stdout);
 
     if (fgets(line, MAX_LINE, stdin) == NULL)
     {
-        // Exit cleanly if the input stream has ended.
+        ///Additional feature added
         if (feof(stdin))
         {
+            printf("\n");
             exit(0);
         }
 
@@ -40,7 +40,7 @@ void read_command_line(char line[], char lwd[])
         exit(1);
     }
 
-    // Remove the newline character if present.
+    ///Remove the newline character if present.
     int length = strlen(line);
 
     if (length > 0 && line[length - 1] == '\n')
@@ -49,19 +49,21 @@ void read_command_line(char line[], char lwd[])
     }
 }
 
+
 void parse_command(char line[], char *args[], int *argsc)
 {
-    // Split the command into space-delimited arguments.
+    ///Implements simple tokenization (space delimited)
+    ///Note: strtok puts '\0' (null) characters within the existing storage, 
+    ///to split it into logical cstrings.
+    ///There is no dynamic allocation.
+
+    ///See the man page of strtok(...)
     char *token = strtok(line, " ");
     *argsc = 0;
-
     while (token != NULL && *argsc < MAX_ARGS - 1)
     {
         args[(*argsc)++] = token;
         token = strtok(NULL, " ");
     }
-
-    // The argument array must end with NULL.
     args[*argsc] = NULL;
 }
-
