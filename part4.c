@@ -15,10 +15,10 @@ int command_with_pipes(char line[])
 }
 
 ///Splits the line at each '|' into separate commands
-///Returns the number of commands, or 0 if a command is missing (e.g. "ls |")
+///Returns the number of commands, or 0 if a command is missing 
 int split_pipe_commands(char line[], char *commands[])
 {
-    ///Count the pipes, there should be one more command than pipes
+    ///There should be one more command than pipes
     int pipe_count = 0;
     for (int i = 0; line[i] != '\0'; i++)
     {
@@ -32,17 +32,19 @@ int split_pipe_commands(char line[], char *commands[])
     char *command = strtok(line, "|");
     while (command != NULL && command_count < MAX_COMMANDS)
     {
-        commands[command_count++] = command;
+        commands[command_count] = command;
+        command_count++;
         command = strtok(NULL, "|");
     }
 
+    //ensures the rule that the number of commands is 1 more than the number of pipes
     if (command_count != pipe_count + 1)
     {
         fprintf(stderr, "Invalid pipeline\n");
         return 0;
     }
 
-    ///A command made only of spaces is also missing
+    ///Detects a commands made of only spaces
     for (int i = 0; i < command_count; i++)
     {
         int j = 0;
@@ -57,7 +59,6 @@ int split_pipe_commands(char line[], char *commands[])
             return 0;
         }
     }
-
     return command_count;
 }
 
@@ -109,18 +110,22 @@ void close_pipes(int pipes[][2], int pipe_count)
     }
 }
 
-///Starts every command in the pipeline, connected by pipes
+///This function will create a child process for every command in the pipeline, connected by pipes 
 ///Returns the number of children started, so main can reap them
 int launch_program_with_pipes(char *commands[], int command_count)
 {
     char *args[MAX_ARGS];
     int argsc;
 
-    ///One pipe between each pair of neighbouring commands
+    ///This creates an array with each index being an array to store the read and write
+    ///address of the pipe
     int pipes[MAX_COMMANDS][2];
+    ///condition must be true as discussed before
     int pipe_count = command_count - 1;
 
-    ///The shell creates all the pipes before forking, so every child inherits them
+    ///The shell creates all the pipes before the fork() function, so every child inherits them.
+    ///This is the technique used in lectures.
+
     for (int i = 0; i < pipe_count; i++)
     {
         if (pipe(pipes[i]) < 0)
@@ -131,8 +136,8 @@ int launch_program_with_pipes(char *commands[], int command_count)
         }
     }
 
+    ///The number of child processes needed is the same as the command count
     int children_started = 0;
-
     for (int i = 0; i < command_count; i++)
     {
         int return_val = fork();
@@ -142,17 +147,21 @@ int launch_program_with_pipes(char *commands[], int command_count)
             perror("fork");
             break;
         }
+
+        //only child created will enter this line as return_val = 0
         else if (return_val == 0)
         {
             ///Every command except the first reads from the pipe before it
             if (i > 0)
             {
+                //the minues 1 allows you to read form the previous pipe
                 dup2(pipes[i - 1][0], STDIN_FILENO);
             }
 
             ///Every command except the last writes into the pipe after it
             if (i < command_count - 1)
             {
+                //then you write to the other pipe as there is no i - 1
                 dup2(pipes[i][1], STDOUT_FILENO);
             }
 
@@ -163,6 +172,7 @@ int launch_program_with_pipes(char *commands[], int command_count)
             child_with_redirection(args, argsc);
         }
 
+        //parent will enter here as return_val is the childs's pid and is greater than 0
         children_started++;
     }
 

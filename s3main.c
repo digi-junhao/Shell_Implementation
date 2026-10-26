@@ -36,15 +36,7 @@ int main(int argc, char *argv[])
             run_cd(args, argsc, lwd);
         }
 
-        else if (command_with_redirection(line))
-        {
-            /// Command with redirection
-            parse_command(line, args, &argsc);
-            launch_program_with_redirection(args, argsc);
-            reap();
-        }
-
-        else if (command_with_pipes(line))
+         else if (command_with_pipes(line))
         {
             /// Command with pipes
             int command_count = split_pipe_commands(line, commands);
@@ -54,6 +46,15 @@ int main(int argc, char *argv[])
                 reap();
             }
         }
+
+        else if (command_with_redirection(line))
+        {
+            /// Command with redirection
+            parse_command(line, args, &argsc);
+            launch_program_with_redirection(args, argsc);
+            reap();
+        }
+
 
         else
         {

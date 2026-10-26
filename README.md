@@ -303,3 +303,267 @@ void run_cd(char *args[], int argsc, char lwd[])
 
 - **Finally, if `change_to_previous` is `1`,** the new folder is printed with `printf()`, so the user can see where `cd -` took them.
 
+
+
+
+# Task 4 – Commands with Pipes
+
+As learnt in lectures, a pipe allows for inter process communication (IPC). This lets the output of one process/command become the input of the another process/command. In `cat txt/phrases.txt | sort`, `cat` writes to its standard output and `sort` reads from its standard input as normal. However the pointers within the file directory table for standard input and output have been changed to write and read to a pipe instead, so neither program knows a pipe is being used.
+
+Note: As an extention pipes with redirections was also implemented
+
+
+## Detecting pipes in main
+
+A new branch was added within `main` for commands that contain a pipe.
+
+```c
+else if (command_with_pipes(line))
+{
+    /// Command with pipes
+    int command_count = split_pipe_commands(line, commands);
+    int children_started = launch_program_with_pipes(commands, command_count);
+    for (int i = 0; i < children_started; i++)
+    {
+        reap();
+    }
+}
+```
+
+- Important - The pipe branch has to come before the redirection branch. Otherwise a line like `sort < txt/phrases.txt | wc -l` goes to the redirection branch because it contains a `<`, and the pipes are never handled.
+
+- `main` calls `reap()` once for every child that was crated, so no zombie processes are left behind.
+
+- All the children are started before any are reaped. This is because if the programme waited for child process A to finish and then created child process B to read it, processes A could fill the pipe (64Kb) and get stuck, because nothing would be reading from it.
+
+## command_with_pipes()
+
+This function will check if the line contains a pipe. It returns 1 if a `|` is found and 0 otherwise, similar to checking for cd or a redirection.
+
+```c
+int command_with_pipes(char line[])
+{
+    for (int i = 0; line[i] != '\0'; i++)
+    {
+        if (line[i] == '|')
+        {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+```
+
+- The function goes through the line one character at a time until it reaches the end.
+- It returns 1 as soon as a `|` is found, otherwise it returns 0.
+
+## split_pipe_commands()
+
+This function splits the line containing many commands into separate commands. It returns the number of commands, or 0 if the pipeline is not valid.
+
+```c
+int split_pipe_commands(char line[], char *commands[])
+{
+    ///There should be one more command than pipes
+    int pipe_count = 0;
+    for (int i = 0; line[i] != '\0'; i++)
+    {
+        if (line[i] == '|')
+        {
+            pipe_count++;
+        }
+    }
+
+    int command_count = 0;
+    char *command = strtok(line, "|");
+    while (command != NULL && command_count < MAX_COMMANDS)
+    {
+        commands[command_count] = command;
+        command_count++;
+        command = strtok(NULL, "|");
+    }
+
+    if (command_count != pipe_count + 1)
+    {
+        fprintf(stderr, "Invalid pipeline\n");
+        return 0;
+    }
+
+    ///A command made only of spaces is also missing
+    for (int i = 0; i < command_count; i++)
+    {
+        int j = 0;
+        while (commands[i][j] == ' ')
+        {
+            j++;
+        }
+
+        if (commands[i][j] == '\0')
+        {
+            fprintf(stderr, "Invalid pipeline\n");
+            return 0;
+        }
+    }
+
+    return command_count;
+}
+```
+
+- First the number of `|` symbols is counted.
+
+- The line is then split at each `|` using `strtok`, the same way `parse_command` splits words at each space. Each command is stored in the `commands` array. The number of commands is also calculated.
+
+- For a valid pipe command, the number of commands must be one more than the number of pipes. If this rule is not followed, for example `ls | `, `Invalid pipeline` is printed and `0` is returned. This happens because `strtok()` skips the trailing pipe and does not return an extra command for it.
+
+- To extend the feature of detecting incorrect pipes an additonal part was created to detect empty space between two real commands such as  `ls|   | wd`. It works by counting if every character in that particular command is a space (" ") character.
+
+## launch_program_with_pipes()
+
+This function will start every command in the pipeline and connects them with pipes. It returns the number of children it started, so `main` knows how many child processes require reaping.
+
+```c
+int launch_program_with_pipes(char *commands[], int command_count)
+{
+    char *args[MAX_ARGS];
+    int argsc;
+
+    ///One pipe between each pair of neighbouring commands
+    int pipes[MAX_COMMANDS][2];
+    int pipe_count = command_count - 1;
+
+    ///The shell creates all the pipes before forking, so every child inherits them
+    for (int i = 0; i < pipe_count; i++)
+    {
+        if (pipe(pipes[i]) < 0)
+        {
+            perror("pipe");
+            close_pipes(pipes, i);
+            return 0;
+        }
+    }
+
+    int children_started = 0;
+
+    for (int i = 0; i < command_count; i++)
+    {
+        int return_val = fork();
+
+        if (return_val < 0)
+        {
+            perror("fork");
+            break;
+        }
+        else if (return_val == 0)
+        {
+            ///Every command except the first reads from the pipe before it
+            if (i > 0)
+            {
+                dup2(pipes[i - 1][0], STDIN_FILENO);
+            }
+
+            ///Every command except the last writes into the pipe after it
+            if (i < command_count - 1)
+            {
+                dup2(pipes[i][1], STDOUT_FILENO);
+            }
+
+            ///The pipes are now reached through stdin and stdout, so close the originals
+            close_pipes(pipes, pipe_count);
+
+            parse_command(commands[i], args, &argsc);
+            child_with_redirection(args, argsc);
+        }
+
+        children_started++;
+    }
+
+    ///The shell does not use the pipes itself, so it closes all of them
+    close_pipes(pipes, pipe_count);
+
+    return children_started;
+}
+```
+
+- The pipes are created in the parent before any children are forked. An array of the size MAX_COMMANDS is created with each index having the ability to store a pipe containing the read end, and write. `pipes[i][0]` representing the read end of pipe i.
+
+- Pipes are created before forking because the file descriptor table is inherited from the parent that called it for all child processes at `fork()`. 
+
+- When a child is created it enters the `else if(){}` section of the code. This is because `return_val` is 0. For every child process, the function `dup2()` redirects the `standard input` pointer in the FDT to the read end of the pipe, and the `standard output` pointer to the write end of the **next** pipe. 
+
+- The child can now use standard input and output to communicate through the pipes, without the command needing to know they have been redirected. This means the  original pipe descriptors can be closed. The command is split into words using `parse_command()` and executed with `child_with_redirection()`.
+
+
+- The parent process does not enter the `else if (return_val == 0)` section because its `return_val` is greater than 0. Instead, it increments `children_started` for each child successfully created.
+
+- Once all children have been forked, the shell closes all its copies of the pipes. This is important because a command like `wc` only finishes when it reaches the end of its input, which happens when all copies of the pipe's write end are closed. If the shell kept its copy open, `wc` could wait indefinitely.
+
+- If `pipe()` fails, any pipes already created are closed and the function returns `0`. If `fork()` fails, the loop stops and the function returns the number of children already started, which `main` can use to reap them. The loop uses `i` to determine which pipes each child needs, allowing the same code to handle pipelines of different lengths.
+
+## close_pipes()
+
+This function will close both the write and read ends for every pipe in the child. This will not effect the pipes on other process as each process has its own seperate file directory table
+
+Both the child processes that handle the commands and the parent process that created them requires this function.
+
+```c
+void close_pipes(int pipes[][2], int pipe_count)
+{
+    for (int i = 0; i < pipe_count; i++)
+    {
+        close(pipes[i][0]);
+        close(pipes[i][1]);
+    }
+}
+```
+
+- The loop goes through each pipe within the array and closes its read end and its write end.
+
+## child_with_redirection()
+
+Runs one command of the pipeline inside the child. If the command also has a redirection operator, the file redirection is done on top of the pipe.
+
+```c
+void child_with_redirection(char *args[], int argsc)
+{
+    int redirection_index = find_redirection_operator(args, argsc);
+
+    ///If there is no redirection, run the command as normal
+    if (redirection_index == -1)
+    {
+        child(args, argsc);
+    }
+
+    if (redirection_index == 0 || redirection_index + 2 != argsc)
+    {
+        fprintf(stderr, "Invalid redirection command\n");
+        exit(1);
+    }
+
+    char *symbol = args[redirection_index];
+    char *filename = args[redirection_index + 1];
+
+    ///Remove the operator and filename from the arguments
+    args[redirection_index] = NULL;
+
+    if (strcmp(symbol, "<") == 0)
+    {
+        child_with_input_redirected(args, redirection_index, filename);
+    }
+    else if (strcmp(symbol, ">>") == 0)
+    {
+        child_with_output_redirected(args, redirection_index, filename, O_WRONLY | O_CREAT | O_APPEND);
+    }
+    else
+    {
+        child_with_output_redirected(args, redirection_index, filename, O_WRONLY | O_CREAT | O_TRUNC);
+    }
+}
+```
+
+- `find_redirection_operator()` from Task 2 looks for `<`, `>` or `>>`. If there is none, `child()` is called and the command runs as normal.
+- If there is one, the same check as Task 2 is done. There must be a command before the operator and exactly one filename after it, otherwise an error is printed and the child exits.
+- The operator and filename are saved, and `args[redirection_index]` is set to `NULL` so the command only sees its own arguments.
+- The Task 2 functions `child_with_input_redirected()` and `child_with_output_redirected()` are then called with the right flags, so they are reused without any changes.
+- The file redirection happens after the pipe redirection, so the file replaces the pipe. In `cat txt/phrases.txt | sort > txt/sorted.txt | wc -l`, the sorted text goes into the file and the stream is broken at that point, so `wc` receives nothing and prints 0.
+
