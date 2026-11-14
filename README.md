@@ -567,3 +567,353 @@ void child_with_redirection(char *args[], int argsc)
 - The Task 2 functions `child_with_input_redirected()` and `child_with_output_redirected()` are then called with the right flags, so they are reused without any changes.
 - The file redirection happens after the pipe redirection, so the file replaces the pipe. In `cat txt/phrases.txt | sort > txt/sorted.txt | wc -l`, the sorted text goes into the file and the stream is broken at that point, so `wc` receives nothing and prints 0.
 
+
+# Task 5 – Batched Commands
+
+Batched commands allow the shell to execute multiple independent commands sequentially, separated by semicolons (`;`).
+
+For example:
+
+```bash
+echo hello ; pwd ; ls
+```
+
+The shell first executes `echo hello`, waits for it to finish, then executes `pwd`, followed by `ls`.
+
+Unlike pipes, batched commands do not pass their output to the next command. Each command is executed independently, regardless of whether the previous command succeeded or failed.
+
+The implementation reuses the functions from Tasks 1–4 rather than creating separate execution logic for batched commands.
+
+## command_with_batches()
+
+This function checks whether the input line contains a semicolon (`;`). It returns `1` if a semicolon is found and `0` otherwise.
+
+```c
+int command_with_batches(char line[])
+{
+    for (int i = 0; line[i] != '\0'; i++)
+    {
+        if (line[i] == ';')
+        {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+```
+
+- The function goes through the input line one character at a time.
+- If a semicolon is found, it returns `1`, indicating that the input contains batched commands.
+- If the end of the string is reached without finding a semicolon, it returns `0`.
+- This uses the same approach as `command_with_pipes()` from Task 4.
+
+## split_batch_commands()
+
+This function separates a line containing multiple commands into individual commands. It returns the number of commands, or `0` if the batch is invalid.
+
+```c
+int split_batch_commands(char line[], char *commands[])
+{
+    int command_count = 1;
+    commands[0] = line;
+
+    for (int i = 0; line[i] != '\0'; i++)
+    {
+        if (line[i] == ';')
+        {
+            if (command_count >= MAX_COMMANDS)
+            {
+                fprintf(stderr, "Too many batched commands\n");
+                return 0;
+            }
+
+            ///Replace the semicolon with the end of a string
+            line[i] = '\0';
+
+            ///The next command begins after the semicolon
+            commands[command_count] = &line[i + 1];
+            command_count++;
+        }
+    }
+
+    ///Check that none of the commands are empty
+    for (int i = 0; i < command_count; i++)
+    {
+        int j = 0;
+
+        while (commands[i][j] == ' ' || commands[i][j] == '\t')
+        {
+            j++;
+        }
+
+        if (commands[i][j] == '\0')
+        {
+            fprintf(stderr, "Invalid batch\n");
+            return 0;
+        }
+    }
+
+    return command_count;
+}
+```
+
+- Initially, `command_count` is set to `1`, because the input represents at least one command before it is split.
+- The function searches the input line for semicolons.
+- When a semicolon is found, it is replaced with `'\0'`, which marks the end of a C string.
+- `commands[command_count] = &line[i + 1]` stores a pointer to the beginning of the next command.
+- The number of commands is increased each time a semicolon is encountered.
+- The function checks that the number of commands does not exceed `MAX_COMMANDS`.
+- Finally, each command is checked to ensure it is not empty or made entirely of spaces and tabs.
+
+For example:
+
+```bash
+echo hello ; pwd ; echo goodbye
+```
+
+The function separates this into:
+
+```text
+commands[0] = "echo hello "
+commands[1] = " pwd "
+commands[2] = " echo goodbye"
+```
+
+The returned `command_count` is `3`.
+
+An important detail is that the function does not use `strtok()`. This is because `parse_command()` and `split_pipe_commands()` already use `strtok()`, which maintains internal parsing state.
+
+By manually replacing semicolons with `'\0'`, the individual commands remain available for subsequent parsing without interfering with this state.
+
+## execute_single_command()
+
+This function executes one command using the existing implementations from Tasks 1–4.
+
+Previously, the logic for identifying different command types was contained directly inside the main loop in `s3main.c`.
+
+This logic has now been moved into a separate function so that it can be reused when processing each command in a batch.
+
+```c
+void execute_single_command(char line[], char lwd[])
+{
+    char *args[MAX_ARGS];
+    int argsc;
+    char *commands[MAX_COMMANDS];
+
+    ///Part 3: Change directory
+    if (is_cd(line))
+    {
+        parse_command(line, args, &argsc);
+        run_cd(args, argsc, lwd);
+    }
+
+    ///Part 4: Pipes
+    else if (command_with_pipes(line))
+    {
+        int command_count = split_pipe_commands(line, commands);
+
+        if (command_count == 0)
+        {
+            return;
+        }
+
+        int children_started = launch_program_with_pipes(commands, command_count);
+
+        for (int i = 0; i < children_started; i++)
+        {
+            reap();
+        }
+    }
+
+    ///Part 2: Redirection
+    else if (command_with_redirection(line))
+    {
+        parse_command(line, args, &argsc);
+        launch_program_with_redirection(args, argsc);
+        reap();
+    }
+
+    ///Part 1: Basic command
+    else
+    {
+        parse_command(line, args, &argsc);
+        launch_program(args, argsc);
+        reap();
+    }
+}
+```
+
+- First, the function checks whether the command is `cd`. If it is, `run_cd()` is called directly in the shell process so the directory change persists.
+- Next, it checks whether the command contains pipes. If pipes are found, the existing Task 4 functions are used to split and execute the pipeline.
+- The shell calls `reap()` once for each child process created by the pipeline.
+- If the command contains redirection but no pipes, the existing Task 2 functions handle it.
+- Otherwise, the command is executed using `launch_program()` from Task 1.
+
+The order of these checks is important. Pipes must be checked before redirection so that commands containing both features are handled correctly.
+
+The `lwd` array is also passed into the function so that batched `cd` commands can update the shell's previous working directory.
+
+## run_batch_commands()
+
+This function executes all commands within a batch sequentially.
+
+```c
+void run_batch_commands(char line[], char lwd[])
+{
+    char *commands[MAX_COMMANDS];
+
+    ///Split the input into separate commands
+    int command_count = split_batch_commands(line, commands);
+
+    ///Stop if the batch is invalid
+    if (command_count == 0)
+    {
+        return;
+    }
+
+    ///Execute each command in order
+    for (int i = 0; i < command_count; i++)
+    {
+        execute_single_command(commands[i], lwd);
+    }
+}
+```
+
+- `split_batch_commands()` first separates the input line into individual commands.
+- If the batch is invalid, the function returns without executing any commands.
+- Otherwise, a `for` loop goes through each command in order.
+- Each command is passed to `execute_single_command()`, which determines how it should be executed.
+- The existing execution functions wait for their child processes to finish before returning, so commands within the batch execute sequentially.
+- If an individual command fails, the loop still continues to the next command.
+
+For example:
+
+```bash
+echo first ; cat nonexistent.txt ; echo third
+```
+
+Even though `cat` fails because the file does not exist, `echo third` still executes.
+
+This satisfies the assignment requirement that commands in a batch execute independently of the success or failure of previous commands.
+
+## Changes to s3main.c
+
+The main function has been simplified to distinguish between batched commands and individual commands.
+
+```c
+#include "s3.h"
+
+int main(int argc, char *argv[])
+{
+    ///Stores the command line input
+    char line[MAX_LINE];
+
+    ///Stores the previous working directory
+    char lwd[MAX_PROMPT_LEN - 6];
+
+    ///Initialise the previous working directory
+    init_lwd(lwd);
+
+    while (1)
+    {
+        read_command_line(line);
+
+        ///Part 5: Batched commands
+        if (command_with_batches(line))
+        {
+            run_batch_commands(line, lwd);
+        }
+
+        ///Parts 1-4: Single commands
+        else
+        {
+            execute_single_command(line, lwd);
+        }
+    }
+
+    return 0;
+}
+```
+
+- `read_command_line()` reads the command entered by the user.
+- `command_with_batches()` checks whether the input contains any semicolons.
+- If semicolons are found, `run_batch_commands()` splits and executes the individual commands.
+- Otherwise, `execute_single_command()` processes the input normally using the existing functionality.
+- The main loop continues running until the shell is exited.
+
+The batch check must occur before checking for `cd`, pipes or redirection.
+
+For example:
+
+```bash
+cd txt ; pwd
+```
+
+If `is_cd()` were checked first, the entire input would incorrectly be treated as a single `cd` command.
+
+By splitting the batch first, the shell executes `cd txt` and then `pwd`, correctly displaying the new working directory.
+
+## Testing
+
+The following tests were completed successfully.
+
+**1. Multiple basic commands**
+
+```bash
+echo first ; echo second ; echo third
+```
+
+Expected output:
+
+```text
+first
+second
+third
+```
+
+This confirmed that multiple commands execute sequentially in the correct order.
+
+**2. Continuing after a failed command**
+
+```bash
+echo first ; cat nonexistent.txt ; echo third
+```
+
+The shell displayed an error for the missing file but still executed `echo third`.
+
+This confirmed that an unsuccessful command does not prevent subsequent commands from executing.
+
+**3. Combining batched commands with cd**
+
+```bash
+cd txt ; pwd ; cd - ; pwd
+```
+
+The first `pwd` displayed the `txt` directory. After `cd -`, the second `pwd` displayed the original project directory.
+
+This confirmed that directory changes persist between commands in the same batch.
+
+**4. Combining pipes, redirection and batched commands**
+
+```bash
+echo hello | wc -c > /tmp/s3_batch_test.txt ; cat /tmp/s3_batch_test.txt ; echo finished
+```
+
+Expected output:
+
+```text
+6
+finished
+```
+
+This confirmed that batched commands work alongside the piping and redirection functionality implemented in Tasks 2 and 4.
+
+## Limitations
+
+- Commands are separated at every semicolon, including semicolons inside quotation marks. Full quotation handling is not implemented.
+- Empty commands, such as those in `echo hello ;; pwd`, cause the entire batch to be rejected.
+- The number of commands in a batch is limited by `MAX_COMMANDS`.
+- The implementation uses the existing command parser, so its limitations regarding spaces, quotation marks and arguments still apply.
+
+Overall, Task 5 extends the shell by supporting sequential execution of independent commands while reusing the functionality implemented in Tasks 1–4.

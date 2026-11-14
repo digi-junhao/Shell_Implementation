@@ -82,4 +82,12 @@ int launch_program_with_pipes(char *commands[], int command_count);
 
 void child_with_redirection(char *args[], int argsc);
 
+int command_with_batches(char line[]);
+
+int split_batch_commands(char line[], char *commands[]);
+
+void execute_single_command(char line[], char lwd[]);
+
+void run_batch_commands(char line[], char lwd[]);
+
 #endif
