@@ -96,4 +96,6 @@ int is_subshell(char line[]);
 
 void run_subshell(char line[]);
 
+int valid_parentheses(char line[]);
+
 #endif

@@ -3,6 +3,13 @@
 ///Executes a command line, handling batches and single commands
 void execute_command_line(char line[], char lwd[])
 {
+    ///Part 7: Validate matching parentheses
+    if (!valid_parentheses(line))
+    {
+        fprintf(stderr, "Invalid parentheses\n");
+        return;
+    }
+
     ///Part 5: Batched commands
     if (command_with_batches(line))
     {
@@ -16,12 +23,13 @@ void execute_command_line(char line[], char lwd[])
     }
 }
 
-///Returns 1 if the command is enclosed in parentheses
+///Returns 1 if the command is enclosed in matching parentheses
+///Uses a stack to support nested subshells
 int is_subshell(char line[])
 {
     int start = 0;
 
-    ///Skip spaces before the command
+    ///Skip leading spaces
     while (line[start] == ' ' || line[start] == '\t')
     {
         start++;
@@ -47,16 +55,46 @@ int is_subshell(char line[])
         return 0;
     }
 
-    ///Nested subshells are not supported
-    for (int i = start + 1; i < end; i++)
+    ///Stack stores the positions of unmatched opening parentheses
+    int stack[MAX_LINE];
+    int top = -1;
+
+    for (int i = start; i <= end; i++)
     {
-        if (line[i] == '(' || line[i] == ')')
+        if (line[i] == '(')
         {
-            return 0;
+            ///Push the opening parenthesis onto the stack
+            if (top + 1 >= MAX_LINE)
+            {
+                return 0;
+            }
+
+            top++;
+            stack[top] = i;
+        }
+        else if (line[i] == ')')
+        {
+            ///There must be an opening parenthesis to match
+            if (top == -1)
+            {
+                return 0;
+            }
+
+            ///Pop the matching opening parenthesis
+            int opening_position = stack[top];
+            top--;
+
+            ///The outer parentheses must enclose the whole command
+            if (top == -1 &&
+                (opening_position != start || i != end))
+            {
+                return 0;
+            }
         }
     }
 
-    return 1;
+    ///The stack must be empty if all parentheses are matched
+    return top == -1;
 }
 
 ///Creates a subshell to execute commands inside parentheses
@@ -107,3 +145,4 @@ void run_subshell(char line[])
     ///Parent waits for the subshell to finish
     wait(NULL);
 }
+

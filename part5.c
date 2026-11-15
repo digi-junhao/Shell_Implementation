@@ -24,12 +24,13 @@ int command_with_batches(char line[])
     return 0;
 }
 
-///Splits the line at semicolons outside subshells
-///Returns the number of commands, or 0 if the batch is invalid
+///Splits commands at semicolons outside subshells
+///Uses a stack to handle nested parentheses
 int split_batch_commands(char line[], char *commands[])
 {
     int command_count = 1;
-    int depth = 0;
+    char stack[MAX_LINE];
+    int top = -1;
 
     commands[0] = line;
 
@@ -37,37 +38,52 @@ int split_batch_commands(char line[], char *commands[])
     {
         if (line[i] == '(')
         {
-            depth++;
+            ///Push the opening parenthesis onto the stack
+            if (top + 1 >= MAX_LINE)
+            {
+                fprintf(stderr, "Too many nested parentheses\n");
+                return 0;
+            }
+
+            top++;
+            stack[top] = '(';
         }
         else if (line[i] == ')')
         {
-            depth--;
+            ///Check for a matching opening parenthesis
+            if (top == -1 || stack[top] != '(')
+            {
+                fprintf(stderr, "Invalid parentheses\n");
+                return 0;
+            }
+
+            ///Pop the matching opening parenthesis
+            top--;
         }
-        else if (line[i] == ';' && depth == 0)
+        else if (line[i] == ';' && top == -1)
         {
+            ///Only split when outside all subshells
             if (command_count >= MAX_COMMANDS)
             {
                 fprintf(stderr, "Too many batched commands\n");
                 return 0;
             }
 
-            ///Replace the semicolon with the end of a string
             line[i] = '\0';
 
-            ///The next command begins after the semicolon
             commands[command_count] = &line[i + 1];
             command_count++;
         }
     }
 
-    ///Check for unmatched parentheses
-    if (depth != 0)
+    ///All parentheses must be matched
+    if (top != -1)
     {
         fprintf(stderr, "Invalid parentheses\n");
         return 0;
     }
 
-    ///Check that none of the commands are empty
+    ///Check for empty commands
     for (int i = 0; i < command_count; i++)
     {
         int j = 0;

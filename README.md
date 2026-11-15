@@ -1102,3 +1102,272 @@ This confirmed that a subshell can receive input through a pipe and execute mult
 - The existing argument parsing and quotation-handling limitations from previous tasks still apply.
 
 Overall, Task 6 extends the shell by allowing groups of commands to run in separate processes while supporting integration with batched commands and pipelines.
+
+
+# Task 7 – Nested Subshells
+
+Task 7 extends the subshell functionality implemented in Task 6 by allowing subshells to be nested to multiple levels.
+
+For example:
+
+```bash
+pwd ; (cd txt ; (cd .. ; pwd) ; pwd) ; pwd
+```
+
+The outer subshell changes into the `txt` directory, while the inner subshell changes back to the parent directory. When the inner subshell finishes, the outer subshell remains in `txt`.
+
+This works because every subshell runs in a separate process, so changes to its working directory do not affect the parent process.
+
+To support nested subshells, the command parsing functions were updated to use a stack to track matching parentheses.
+
+## Using a stack to match parentheses
+
+A stack is a Last In, First Out (LIFO) data structure.
+
+- When an opening parenthesis `(` is encountered, it is pushed onto the stack.
+- When a closing parenthesis `)` is encountered, the most recent unmatched opening parenthesis is popped.
+- If a closing parenthesis is encountered while the stack is empty, the parentheses are invalid.
+- At the end of the command, the stack must be empty for the parentheses to be correctly matched.
+
+The implementation uses a C array to represent the stack and an integer called `top` to track its most recent element.
+
+```c
+char stack[MAX_LINE];
+int top = -1;
+```
+
+Initially, `top` is `-1`, indicating that the stack is empty.
+
+To push an opening parenthesis:
+
+```c
+top++;
+stack[top] = '(';
+```
+
+To pop a matching opening parenthesis:
+
+```c
+top--;
+```
+
+This allows the parser to recognise multiple levels of nested subshells.
+
+## valid_parentheses()
+
+This function was added in `part7.c` to check that every opening parenthesis has a matching closing parenthesis.
+
+```c
+int valid_parentheses(char line[])
+{
+    char stack[MAX_LINE];
+    int top = -1;
+
+    for (int i = 0; line[i] != '\0'; i++)
+    {
+        if (line[i] == '(')
+        {
+            ///Check that the stack is not full
+            if (top + 1 >= MAX_LINE)
+            {
+                return 0;
+            }
+
+            ///Push the opening parenthesis onto the stack
+            top++;
+            stack[top] = '(';
+        }
+        else if (line[i] == ')')
+        {
+            ///Check that there is a matching opening parenthesis
+            if (top == -1 || stack[top] != '(')
+            {
+                return 0;
+            }
+
+            ///Pop the matching opening parenthesis
+            top--;
+        }
+    }
+
+    ///The stack must be empty when all parentheses are matched
+    return top == -1;
+}
+```
+
+- The function examines each character of the command.
+- Opening parentheses are pushed onto the stack.
+- Closing parentheses are matched against the top of the stack.
+- The function returns `0` if a closing parenthesis has no matching opening parenthesis or if opening parentheses remain unmatched.
+- Otherwise, it returns `1`.
+
+The function is called at the beginning of `execute_command_line()`.
+
+```c
+if (!valid_parentheses(line))
+{
+    fprintf(stderr, "Invalid parentheses\n");
+    return;
+}
+```
+
+This prevents commands with unmatched parentheses from being executed.
+
+## Updating is_subshell()
+
+The `is_subshell()` function in `part6.c` was updated to support nested parentheses.
+
+Previously, the function rejected any additional parentheses inside a subshell.
+
+Now, it uses a stack to store the positions of opening parentheses and match them with closing parentheses.
+
+The function also checks that the outermost parentheses enclose the entire command.
+
+For example:
+
+```bash
+((pwd))
+```
+
+This is recognised as a valid nested subshell.
+
+However:
+
+```bash
+(pwd) echo hello
+```
+
+is not recognised as one complete subshell because the outer parentheses do not enclose the entire command.
+
+## Updating split_batch_commands()
+
+The `split_batch_commands()` function in `part5.c` was updated to use a stack when separating batched commands.
+
+A semicolon is treated as a batch separator only when the stack is empty:
+
+```c
+else if (line[i] == ';' && top == -1)
+```
+
+This ensures that semicolons inside nested subshells are preserved.
+
+For example:
+
+```bash
+echo start ; (cd txt ; (cd .. ; pwd) ; pwd) ; echo finished
+```
+
+The parent shell separates this into three commands:
+
+1. `echo start`
+2. `(cd txt ; (cd .. ; pwd) ; pwd)`
+3. `echo finished`
+
+The commands inside the parentheses are handled by their respective subshells.
+
+## Updating split_pipe_commands()
+
+The `split_pipe_commands()` function in `part4.c` was also updated to use a stack.
+
+A pipe is treated as a separator only when the stack is empty:
+
+```c
+else if (line[i] == '|' && top == -1)
+```
+
+This allows nested subshells to contain their own pipelines without interfering with pipelines in the parent shell.
+
+For example:
+
+```bash
+((echo hello | wc -c) | cat) | cat
+```
+
+The outermost pipe connects the entire subshell to `cat`, while the pipes inside the parentheses are handled by the nested shell processes.
+
+## Reusing run_subshell()
+
+No major changes were needed to `run_subshell()` from Task 6.
+
+The function already uses `fork()` and `execvp()` to create another instance of our shell.
+
+Each new shell can recognise and execute further subshell commands using the same functions.
+
+Therefore, once the restriction on nested parentheses was removed and the parsing functions were updated, multiple levels of subshell nesting became possible.
+
+## Testing
+
+The following tests were completed successfully.
+
+**1. Nested subshells with directory changes**
+
+```bash
+pwd ; (cd txt ; (cd .. ; pwd) ; pwd) ; pwd
+```
+
+The shell printed the original project directory, the project directory from the inner subshell, the `txt` directory from the outer subshell, and finally the original directory again.
+
+This confirmed that directory changes inside nested subshells do not affect their parent processes.
+
+**2. Nested subshells with pipelines**
+
+```bash
+((echo hello | wc -c) | cat) | cat
+```
+
+Expected output:
+
+```text
+6
+```
+
+This confirmed that pipes at different levels of subshell nesting were correctly separated and executed.
+
+**3. Unmatched opening parenthesis**
+
+```bash
+((pwd)
+```
+
+Expected output:
+
+```text
+Invalid parentheses
+```
+
+**4. Unmatched closing parenthesis**
+
+```bash
+(pwd))
+```
+
+Expected output:
+
+```text
+Invalid parentheses
+```
+
+Both invalid commands produced the expected error messages.
+
+**5. Shell continues after invalid input**
+
+```bash
+echo working
+```
+
+Expected output:
+
+```text
+working
+```
+
+This confirmed that invalid parentheses do not terminate the shell.
+
+## Limitations
+
+- Parentheses inside quoted strings are still treated as subshell syntax.
+- The parser does not support the full grammar of Bash.
+- Stack capacity is limited by `MAX_LINE`.
+- The implementation relies on the existing Linux-specific subshell execution method using `/proc/self/exe`.
+
+Overall, Task 7 extends the shell to support multiple levels of nested subshells using stack-based parentheses matching, while reusing the existing command execution and process management functionality.
