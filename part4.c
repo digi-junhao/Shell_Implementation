@@ -1,11 +1,21 @@
 #include "s3.h"
 
-///Returns 1 if the line contains '|', otherwise 0
+///Returns 1 if the line contains a pipe outside a subshell
 int command_with_pipes(char line[])
 {
+    int depth = 0;
+
     for (int i = 0; line[i] != '\0'; i++)
     {
-        if (line[i] == '|')
+        if (line[i] == '(')
+        {
+            depth++;
+        }
+        else if (line[i] == ')')
+        {
+            depth--;
+        }
+        else if (line[i] == '|' && depth == 0)
         {
             return 1;
         }
@@ -14,41 +24,61 @@ int command_with_pipes(char line[])
     return 0;
 }
 
-///Splits the line at each '|' into separate commands
-///Returns the number of commands, or 0 if a command is missing 
+///Splits the line at pipes outside subshells
+///Returns the number of commands, or 0 if the pipeline is invalid
 int split_pipe_commands(char line[], char *commands[])
 {
-    ///There should be one more command than pipes
-    int pipe_count = 0;
+    int command_count = 1;
+    int depth = 0;
+
+    commands[0] = line;
+
     for (int i = 0; line[i] != '\0'; i++)
     {
-        if (line[i] == '|')
+        if (line[i] == '(')
         {
-            pipe_count++;
+            depth++;
+        }
+        else if (line[i] == ')')
+        {
+            depth--;
+
+            if (depth < 0)
+            {
+                fprintf(stderr, "Invalid parentheses\n");
+                return 0;
+            }
+        }
+        else if (line[i] == '|' && depth == 0)
+        {
+            if (command_count >= MAX_COMMANDS)
+            {
+                fprintf(stderr, "Too many piped commands\n");
+                return 0;
+            }
+
+            ///Replace the pipe with the end of a string
+            line[i] = '\0';
+
+            ///The next command begins after the pipe
+            commands[command_count] = &line[i + 1];
+            command_count++;
         }
     }
 
-    int command_count = 0;
-    char *command = strtok(line, "|");
-    while (command != NULL && command_count < MAX_COMMANDS)
+    ///Check for unmatched parentheses
+    if (depth != 0)
     {
-        commands[command_count] = command;
-        command_count++;
-        command = strtok(NULL, "|");
-    }
-
-    //ensures the rule that the number of commands is 1 more than the number of pipes
-    if (command_count != pipe_count + 1)
-    {
-        fprintf(stderr, "Invalid pipeline\n");
+        fprintf(stderr, "Invalid parentheses\n");
         return 0;
     }
 
-    ///Detects a commands made of only spaces
+    ///Check that none of the commands are empty
     for (int i = 0; i < command_count; i++)
     {
         int j = 0;
-        while (commands[i][j] == ' ')
+
+        while (commands[i][j] == ' ' || commands[i][j] == '\t')
         {
             j++;
         }
@@ -59,6 +89,7 @@ int split_pipe_commands(char line[], char *commands[])
             return 0;
         }
     }
+
     return command_count;
 }
 
@@ -168,6 +199,14 @@ int launch_program_with_pipes(char *commands[], int command_count)
             ///The pipes are now reached through stdin and stdout, so close the originals
             close_pipes(pipes, pipe_count);
 
+            ///Part 6: Execute a subshell inside the pipeline
+            if (is_subshell(commands[i]))
+            {
+                run_subshell(commands[i]);
+                exit(0);
+            }
+
+            ///Otherwise execute the command normally
             parse_command(commands[i], args, &argsc);
             child_with_redirection(args, argsc);
         }

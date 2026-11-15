@@ -90,4 +90,10 @@ void execute_single_command(char line[], char lwd[]);
 
 void run_batch_commands(char line[], char lwd[]);
 
+void execute_command_line(char line[], char lwd[]);
+
+int is_subshell(char line[]);
+
+void run_subshell(char line[]);
+
 #endif

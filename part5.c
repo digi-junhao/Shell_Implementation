@@ -1,11 +1,21 @@
 #include "s3.h"
 
-///Returns 1 if the line contains ';', otherwise 0
+///Returns 1 if the line contains a semicolon outside a subshell
 int command_with_batches(char line[])
 {
+    int depth = 0;
+
     for (int i = 0; line[i] != '\0'; i++)
     {
-        if (line[i] == ';')
+        if (line[i] == '(')
+        {
+            depth++;
+        }
+        else if (line[i] == ')')
+        {
+            depth--;
+        }
+        else if (line[i] == ';' && depth == 0)
         {
             return 1;
         }
@@ -14,16 +24,26 @@ int command_with_batches(char line[])
     return 0;
 }
 
-///Splits the line at each ';' into separate commands
+///Splits the line at semicolons outside subshells
 ///Returns the number of commands, or 0 if the batch is invalid
 int split_batch_commands(char line[], char *commands[])
 {
     int command_count = 1;
+    int depth = 0;
+
     commands[0] = line;
 
     for (int i = 0; line[i] != '\0'; i++)
     {
-        if (line[i] == ';')
+        if (line[i] == '(')
+        {
+            depth++;
+        }
+        else if (line[i] == ')')
+        {
+            depth--;
+        }
+        else if (line[i] == ';' && depth == 0)
         {
             if (command_count >= MAX_COMMANDS)
             {
@@ -38,6 +58,13 @@ int split_batch_commands(char line[], char *commands[])
             commands[command_count] = &line[i + 1];
             command_count++;
         }
+    }
+
+    ///Check for unmatched parentheses
+    if (depth != 0)
+    {
+        fprintf(stderr, "Invalid parentheses\n");
+        return 0;
     }
 
     ///Check that none of the commands are empty
@@ -67,8 +94,14 @@ void execute_single_command(char line[], char lwd[])
     int argsc;
     char *commands[MAX_COMMANDS];
 
+    ///Part 6: Subshells
+    if (is_subshell(line))
+    {
+        run_subshell(line);
+    }
+
     ///Part 3: Change directory
-    if (is_cd(line))
+    else if (is_cd(line))
     {
         parse_command(line, args, &argsc);
         run_cd(args, argsc, lwd);

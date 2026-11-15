@@ -917,3 +917,188 @@ This confirmed that batched commands work alongside the piping and redirection f
 - The implementation uses the existing command parser, so its limitations regarding spaces, quotation marks and arguments still apply.
 
 Overall, Task 5 extends the shell by supporting sequential execution of independent commands while reusing the functionality implemented in Tasks 1–4.
+
+
+# Task 6 – Subshells
+
+Subshells allow a group of commands to execute inside a separate shell process. Commands inside parentheses `()` run independently of the parent shell, meaning changes such as changing the working directory do not affect the parent.
+
+For example:
+
+```bash
+pwd ; (cd txt ; pwd) ; pwd
+```
+
+The first and last `pwd` commands display the original directory, while the command inside the subshell displays the `txt` directory.
+
+The implementation uses `fork()` and `execvp()` to start a new instance of our shell and reuses the existing command execution functions from Tasks 1–5.
+
+## Supporting argc and argv in s3main.c
+
+The `main()` function was updated so that the shell can execute a command supplied through its command-line arguments.
+
+For example:
+
+```bash
+./s3 -c "echo hello ; pwd"
+```
+
+- `argc` stores the number of arguments.
+- `argv[1]` contains `-c`, which indicates that a command has been supplied.
+- `argv[2]` contains the command to execute.
+- The command is copied into `line` because our parsing functions modify the input string.
+- `execute_command_line()` executes the supplied command.
+- The shell then exits instead of entering its interactive loop.
+
+If no arguments are provided, the shell continues running interactively as before.
+
+## execute_command_line()
+
+This function provides a shared entry point for executing commands.
+
+- If the line contains batched commands, `run_batch_commands()` is called.
+- Otherwise, `execute_single_command()` is called.
+- Both interactive shells and subshells use this function, avoiding duplicated execution logic.
+
+## is_subshell()
+
+This function checks whether a command is enclosed in parentheses.
+
+For example:
+
+```bash
+(cd txt ; pwd)
+```
+
+- Leading spaces and tabs are skipped.
+- The first non-space character must be `(`.
+- The last non-space character must be `)`.
+- Additional parentheses inside the command are rejected because nested subshells are not supported.
+
+The function returns `1` if the command is recognised as a subshell and `0` otherwise.
+
+## run_subshell()
+
+This function creates and executes a subshell.
+
+The function first removes the surrounding parentheses to obtain the command that must be executed.
+
+It then calls:
+
+```c
+int return_val = fork();
+```
+
+This creates a child process.
+
+In the child process:
+
+```c
+char *args[] = {"s3", "-c", command, NULL};
+
+execvp("/proc/self/exe", args);
+```
+
+- The new process executes another instance of our `s3` shell.
+- The `-c` argument tells the new shell to execute the supplied command.
+- `/proc/self/exe` refers to the currently running executable on Linux.
+- If `execvp()` succeeds, the child process is replaced by the new shell program.
+- If `execvp()` fails, an error is printed and the child exits.
+
+Meanwhile, the parent calls `wait(NULL)` to wait for the subshell to finish.
+
+Because the subshell is a separate process, changes to its working directory do not affect the parent shell.
+
+## Updating batched command handling
+
+The functions `command_with_batches()` and `split_batch_commands()` were updated to recognise semicolons only when they appear outside parentheses.
+
+An integer variable called `depth` tracks whether the parser is inside a subshell.
+
+- When `(` is encountered, `depth` increases.
+- When `)` is encountered, `depth` decreases.
+- A semicolon is treated as a batch separator only when `depth == 0`.
+
+For example:
+
+```bash
+echo start ; (cd txt ; pwd) ; echo finished
+```
+
+This is separated into three commands, keeping the two commands inside the subshell together.
+
+## Updating pipeline handling
+
+The functions `command_with_pipes()` and `split_pipe_commands()` were similarly updated to distinguish between pipes inside and outside parentheses.
+
+For example:
+
+```bash
+(echo hello | wc -c) | cat
+```
+
+The pipe inside the parentheses belongs to the subshell, while the pipe outside the parentheses connects the subshell to `cat`.
+
+The pipeline execution function was also updated to check whether an individual pipeline command is a subshell.
+
+If it is, the pipeline child calls `run_subshell()` and then exits.
+
+Because the new subshell inherits its standard input and output connections, it can communicate through pipes like an ordinary command.
+
+## Testing
+
+The following tests were completed successfully.
+
+**1. Directory isolation**
+
+```bash
+pwd ; (cd txt ; pwd) ; pwd
+```
+
+The shell displayed the original directory, then the `txt` directory, and finally the original directory again.
+
+**2. Subshell inside a pipeline**
+
+```bash
+(cd txt ; pwd) | cat
+```
+
+The command correctly displayed the path to the `txt` directory, without changing the parent's directory.
+
+**3. Pipeline inside a subshell**
+
+```bash
+(echo hello | wc -c) | cat
+```
+
+Expected output:
+
+```text
+6
+```
+
+The output confirmed that pipes inside and outside the subshell were handled correctly.
+
+**4. Subshell receiving piped input**
+
+```bash
+echo hello | (cat ; echo finished)
+```
+
+Expected output:
+
+```text
+hello
+finished
+```
+
+This confirmed that a subshell can receive input through a pipe and execute multiple batched commands.
+
+## Limitations
+
+- Nested subshells are not supported, as allowed by the assignment.
+- Parentheses inside quoted strings are not handled specially.
+- The implementation relies on `/proc/self/exe`, which is Linux-specific.
+- The existing argument parsing and quotation-handling limitations from previous tasks still apply.
+
+Overall, Task 6 extends the shell by allowing groups of commands to run in separate processes while supporting integration with batched commands and pipelines.

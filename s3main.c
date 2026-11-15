@@ -11,21 +11,35 @@ int main(int argc, char *argv[])
     ///Initialise the previous working directory
     init_lwd(lwd);
 
+    ///Execute a command passed through argv
+    if (argc == 3 && strcmp(argv[1], "-c") == 0)
+    {
+        ///Check that the command fits inside line
+        if (strlen(argv[2]) >= MAX_LINE)
+        {
+            fprintf(stderr, "Command line too long\n");
+            return 1;
+        }
+
+        ///Copy the command into line
+        strcpy(line, argv[2]);
+
+        execute_command_line(line, lwd);
+        return 0;
+    }
+
+    ///Reject unsupported command-line arguments
+    if (argc != 1)
+    {
+        fprintf(stderr, "Invalid shell arguments\n");
+        return 1;
+    }
+
+    ///Interactive shell
     while (1)
     {
         read_command_line(line);
-
-        ///Part 5: Batched commands
-        if (command_with_batches(line))
-        {
-            run_batch_commands(line, lwd);
-        }
-
-        ///Parts 1-4: Single commands
-        else
-        {
-            execute_single_command(line, lwd);
-        }
+        execute_command_line(line, lwd);
     }
 
     return 0;
