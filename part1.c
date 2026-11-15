@@ -2,16 +2,10 @@
 
 
 
-/// Launch related functions
+///Expands wildcard arguments before executing the command
 void child(char *args[], int argsc)
 {
-
-    // Replace the child process with the requested program
-    execvp(args[ARG_PROGNAME], args);
-
-    // Only reached if execvp fails
-    perror(args[ARG_PROGNAME]);
-    exit(1);
+    child_with_globbing(args, argsc);
 }
 
 void launch_program(char *args[], int argsc)

@@ -1,5 +1,6 @@
 #ifndef _S3_H_
 #define _S3_H_
+#include <glob.h>
 
 /// See reference for what these libraries provide
 #include <stdio.h>
@@ -97,5 +98,11 @@ int is_subshell(char line[]);
 void run_subshell(char line[]);
 
 int valid_parentheses(char line[]);
+
+void child_with_multiple_redirections(char *args[], int argsc);
+
+int contains_wildcard(char word[]);
+
+void child_with_globbing(char *args[], int argsc);
 
 #endif

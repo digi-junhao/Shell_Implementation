@@ -103,42 +103,11 @@ int split_pipe_commands(char line[], char *commands[])
     return command_count;
 }
 
-///Runs one pipeline command in the child, applying any file redirection
-///Reuses the Task 2 child functions
+///Runs a pipeline command, applying any file redirections
+///Reuses the Task 8 multiple redirection function
 void child_with_redirection(char *args[], int argsc)
 {
-    int redirection_index = find_redirection_operator(args, argsc);
-
-    ///If there is no redirection, run the command as normal
-    if (redirection_index == -1)
-    {
-        child(args, argsc);
-    }
-
-    if (redirection_index == 0 || redirection_index + 2 != argsc)
-    {
-        fprintf(stderr, "Invalid redirection command\n");
-        exit(1);
-    }
-
-    char *symbol = args[redirection_index];
-    char *filename = args[redirection_index + 1];
-
-    ///Remove the operator and filename from the arguments
-    args[redirection_index] = NULL;
-
-    if (strcmp(symbol, "<") == 0)
-    {
-        child_with_input_redirected(args, redirection_index, filename);
-    }
-    else if (strcmp(symbol, ">>") == 0)
-    {
-        child_with_output_redirected(args, redirection_index, filename, O_WRONLY | O_CREAT | O_APPEND);
-    }
-    else
-    {
-        child_with_output_redirected(args, redirection_index, filename, O_WRONLY | O_CREAT | O_TRUNC);
-    }
+    child_with_multiple_redirections(args, argsc);
 }
 
 ///Closes both ends of every pipe

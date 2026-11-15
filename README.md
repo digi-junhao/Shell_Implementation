@@ -1371,3 +1371,242 @@ This confirmed that invalid parentheses do not terminate the shell.
 - The implementation relies on the existing Linux-specific subshell execution method using `/proc/self/exe`.
 
 Overall, Task 7 extends the shell to support multiple levels of nested subshells using stack-based parentheses matching, while reusing the existing command execution and process management functionality.
+
+
+# Task 8 – Stretch Goals
+
+Two additional features were implemented to extend the functionality of the shell:
+
+1. Combined input and output redirection.
+2. Globbing using the `*` and `?` wildcard characters.
+
+These features build on the existing implementations from Tasks 1–7.
+
+## Extension 1 – Combined Input and Output Redirection
+
+Previously, the shell supported either input redirection (`<`) or output redirection (`>` and `>>`) within a single command.
+
+The implementation has now been extended to support multiple redirection operators in the same command.
+
+For example:
+
+```bash
+sort < input.txt > output.txt
+```
+
+In this example, `sort` reads from `input.txt` and writes the sorted output into `output.txt`.
+
+### child_with_multiple_redirections()
+
+A new function called `child_with_multiple_redirections()` was added in `part8.c`.
+
+This function loops through the arguments and checks for redirection operators.
+
+- `<` opens a file using `O_RDONLY` and redirects standard input using `dup2()`.
+- `>` opens a file using `O_WRONLY | O_CREAT | O_TRUNC` and redirects standard output.
+- `>>` opens a file using `O_WRONLY | O_CREAT | O_APPEND` and redirects standard output.
+
+Each operator must be followed by a filename.
+
+Ordinary command arguments are stored in a separate array called `command_args`, while redirection operators and filenames are removed.
+
+After all redirections have been applied, the function calls:
+
+```c
+child(command_args, command_argsc);
+```
+
+This executes the requested program after its standard input and output have been configured.
+
+The key difference from the original Task 2 implementation is that multiple redirections can be applied before the program is executed.
+
+### Updating launch_program_with_redirection()
+
+The existing `launch_program_with_redirection()` function in `part2.c` was simplified.
+
+The parent process still uses `fork()` to create a child and waits for it to finish.
+
+However, the child now calls:
+
+```c
+child_with_multiple_redirections(args, argsc);
+```
+
+This replaces the previous approach of choosing between input and output redirection.
+
+The original helper functions remain available in `part2.c`.
+
+### Integration with pipelines
+
+The `child_with_redirection()` function in `part4.c` was updated to call:
+
+```c
+child_with_multiple_redirections(args, argsc);
+```
+
+This allows pipeline commands to use multiple file redirections.
+
+For example:
+
+```bash
+cat < input.txt | sort > output.txt
+```
+
+Redirection can also override a pipe connection.
+
+For example:
+
+```bash
+sort < input.txt > output.txt | wc -c
+```
+
+Here, `sort` writes to `output.txt` instead of the pipe, so `wc -c` receives no data and prints `0`.
+
+### Testing combined redirection
+
+The following commands were tested successfully:
+
+```bash
+sort < /tmp/s3_unsorted.txt > /tmp/s3_sorted.txt
+```
+
+```bash
+cat < /tmp/s3_unsorted.txt | sort > /tmp/s3_pipeline_sorted.txt
+```
+
+```bash
+sort < /tmp/s3_unsorted.txt > /tmp/s3_both_pipeline.txt | wc -c
+```
+
+These tests confirmed that input and output redirection can be combined, including within pipelines.
+
+## Extension 2 – Globbing
+
+Globbing allows the shell to expand wildcard patterns into matching filenames before executing a command.
+
+Two wildcard characters are supported:
+
+- `*` matches zero or more characters.
+- `?` matches exactly one character.
+
+For example:
+
+```bash
+echo *.c
+```
+
+Expands the pattern into the C source files in the current directory.
+
+Similarly:
+
+```bash
+echo part?.c
+```
+
+Matches filenames such as `part0.c`, `part1.c`, and `part8.c`.
+
+### contains_wildcard()
+
+The `contains_wildcard()` function was added to `part8.c`.
+
+It checks each character in an argument to determine whether it contains `*` or `?`.
+
+The function returns `1` if a wildcard is found and `0` otherwise.
+
+This follows the same approach as the existing functions for detecting redirection and pipes.
+
+### child_with_globbing()
+
+The `child_with_globbing()` function expands wildcard arguments before executing the requested command.
+
+The implementation uses the POSIX `glob()` library function, included through:
+
+```c
+#include <glob.h>
+```
+
+The function loops through the command arguments.
+
+- Arguments without wildcards are copied directly into `expanded_args`.
+- Arguments containing wildcards are passed to `glob()`.
+- Matching filenames are added to `expanded_args`.
+- The expanded argument array is passed to `execvp()`.
+
+The `glob_t` structure stores the matching filenames.
+
+The following flags are used:
+
+- `GLOB_NOCHECK` preserves the original pattern when no filenames match.
+- `GLOB_APPEND` allows results from multiple wildcard arguments to be combined.
+
+The function also checks that the expanded arguments do not exceed `MAX_ARGS`.
+
+The memory allocated by `glob()` is released using `globfree()` if execution fails.
+
+### Updating child()
+
+The `child()` function in `part1.c` was updated to call:
+
+```c
+child_with_globbing(args, argsc);
+```
+
+Previously, `child()` called `execvp()` directly.
+
+Now wildcard expansion happens before `execvp()` executes the program.
+
+Because the existing command execution functions all use `child()`, globbing is available to basic commands, pipelines and commands with file redirection.
+
+### Testing globbing
+
+The following tests were completed successfully.
+
+**1. Expanding all C source files**
+
+```bash
+echo *.c
+```
+
+The shell printed the matching C source filenames.
+
+**2. Expanding filenames with one variable character**
+
+```bash
+echo part?.c
+```
+
+The shell printed `part0.c` through `part8.c`.
+
+**3. Globbing with pipes**
+
+```bash
+echo part?.c | wc -w
+```
+
+Expected output:
+
+```text
+9
+```
+
+This confirmed that the expanded filenames were correctly passed through the pipeline.
+
+**4. Globbing with output redirection**
+
+```bash
+echo part?.c > /tmp/s3_globbing_test.txt
+```
+
+The output file contained all nine matching filenames.
+
+This confirmed that globbing works alongside file redirection.
+
+## Limitations
+
+- The shell does not fully support quotation marks or escaping, so wildcard characters inside quotes may still be expanded.
+- Redirection filenames are handled separately and are not expanded using globbing.
+- The number of expanded arguments is limited by `MAX_ARGS`.
+- The globbing implementation uses the POSIX `glob()` library, rather than implementing its own filename-matching algorithm.
+- More advanced shell features such as background job control, command history and tab completion have not been implemented.
+
+Overall, these extensions improve the shell's flexibility by supporting multiple file redirections in one command and automatically expanding wildcard filename patterns.

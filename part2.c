@@ -32,48 +32,16 @@ int find_redirection_operator(char *args[], int argsc)
     return -1;
 }
 
-/// Handles commands containing input or output redirection.
-/// First identifies the redirection operator and the filename.
+///Handles commands containing one or more redirection operators
 void launch_program_with_redirection(char *args[], int argsc)
 {
-
-    /// Find the position of the redirection operator.
-    int redirection_index = find_redirection_operator(args, argsc);
-
-    /// Check that the command, redirection operator and filename are valid.
-    if (redirection_index <= 0 || redirection_index + 2 != argsc)
+    ///Check that a command was entered
+    if (argsc == 0)
     {
-        printf("Invalid redirection command\n");
         return;
     }
 
-    /// Stores whether the command uses input redirection.
-    int input_redirection = 0; // if user wants input redirection, this variable will equal 1
-    int open_flags = 0;
-
-    /// Determine the redirection type.
-    if (strcmp(args[redirection_index], "<") == 0)
-    {
-        input_redirection = 1;
-    }
-    else if (strcmp(args[redirection_index], ">>") == 0)
-    {
-        /// Append output to the file.
-        open_flags = O_WRONLY | O_CREAT | O_APPEND;
-    }
-    else
-    {
-        /// Overwrite the contents of the file.
-        open_flags = O_WRONLY | O_CREAT | O_TRUNC;
-    }
-
-    /// Store the filename before modifying the argument array.
-    char *filename = args[redirection_index + 1];
-
-    /// Remove the redirection operator and filename from the command arguments.
-    args[redirection_index] = NULL;
-
-    /// Create a child process.
+    ///Create a child process
     int return_val = fork();
 
     if (return_val < 0)
@@ -83,21 +51,12 @@ void launch_program_with_redirection(char *args[], int argsc)
     }
     else if (return_val == 0)
     {
-        /// Child process: handle input or output redirection.
-        if (input_redirection == 1)
-        {
-            /// Redirect standard input and execute the command.
-            child_with_input_redirected(args, redirection_index, filename);
-        }
-        else
-        {
-            /// Redirect standard output and execute the command.
-            child_with_output_redirected(args, redirection_index, filename, open_flags);
-        }
+        ///Child process: apply all redirections and execute
+        child_with_multiple_redirections(args, argsc);
     }
     else
     {
-        /// Parent process waits for the child to finish.
+        ///Parent waits for the child to finish
         wait(NULL);
     }
 }
