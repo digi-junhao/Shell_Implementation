@@ -178,6 +178,7 @@ int launch_program_with_pipes(char *commands[], int command_count)
             ///The pipes are now reached through stdin and stdout, so close the originals
             close_pipes(pipes, pipe_count);
 
+            
             ///Part 6: Execute a subshell inside the pipeline
             if (is_subshell(commands[i]))
             {
@@ -185,9 +186,18 @@ int launch_program_with_pipes(char *commands[], int command_count)
                 exit(0);
             }
 
+            ///Part 8: Execute a subshell with redirection inside the pipeline
+            else if (find_subshell_end(commands[i]) != -1 &&
+                    command_with_redirection(commands[i]))
+            {
+                run_subshell_with_redirection(commands[i]);
+                exit(0);
+            }
+
             ///Otherwise execute the command normally
             parse_command(commands[i], args, &argsc);
             child_with_redirection(args, argsc);
+
         }
 
         //parent will enter here as return_val is the childs's pid and is greater than 0

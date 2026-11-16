@@ -3,6 +3,38 @@
 ///Applies multiple file redirections before executing a command
 void child_with_multiple_redirections(char *args[], int argsc)
 {
+        ///Check that the command starts with a program name
+    if (argsc == 0 ||
+        strcmp(args[0], "<") == 0 ||
+        strcmp(args[0], ">") == 0 ||
+        strcmp(args[0], ">>") == 0)
+    {
+        fprintf(stderr, "Invalid redirection command\n");
+        exit(1);
+    }
+
+    ///Validate all redirection operators before opening files
+    for (int i = 0; i < argsc; i++)
+    {
+        if (strcmp(args[i], "<") == 0 ||
+            strcmp(args[i], ">") == 0 ||
+            strcmp(args[i], ">>") == 0)
+        {
+            ///A redirection operator must be followed by a filename
+            if (i + 1 >= argsc ||
+                strcmp(args[i + 1], "<") == 0 ||
+                strcmp(args[i + 1], ">") == 0 ||
+                strcmp(args[i + 1], ">>") == 0)
+            {
+                fprintf(stderr, "Invalid redirection command\n");
+                exit(1);
+            }
+
+            ///Skip the filename
+            i++;
+        }
+    }
+
     char *command_args[MAX_ARGS];
     int command_argsc = 0;
 
@@ -194,4 +226,132 @@ void child_with_globbing(char *args[], int argsc)
     }
 
     exit(1);
+}
+
+///Finds the closing parenthesis of a subshell
+///Returns its position, or -1 if no matching parenthesis is found
+int find_subshell_end(char line[])
+{
+    int start = 0;
+
+    ///Skip leading spaces
+    while (line[start] == ' ' || line[start] == '\t')
+    {
+        start++;
+    }
+
+    ///The command must begin with an opening parenthesis
+    if (line[start] != '(')
+    {
+        return -1;
+    }
+
+    ///Stack stores positions of opening parentheses
+    int stack[MAX_LINE];
+    int top = -1;
+
+    for (int i = start; line[i] != '\0'; i++)
+    {
+        if (line[i] == '(')
+        {
+            ///Push opening parenthesis
+            if (top + 1 >= MAX_LINE)
+            {
+                return -1;
+            }
+
+            top++;
+            stack[top] = i;
+        }
+        else if (line[i] == ')')
+        {
+            ///Check for a matching opening parenthesis
+            if (top == -1)
+            {
+                return -1;
+            }
+
+            ///Pop matching opening parenthesis
+            int opening_position = stack[top];
+            top--;
+
+            ///Found the end of the outer subshell
+            if (opening_position == start)
+            {
+                return i;
+            }
+        }
+    }
+
+    return -1;
+}
+
+///Executes a subshell with input or output redirection
+void run_subshell_with_redirection(char line[])
+{
+    ///Find the closing parenthesis of the subshell
+    int end = find_subshell_end(line);
+
+    if (end == -1)
+    {
+        return;
+    }
+
+    ///Separate the subshell command from its redirections
+    char *redirections = &line[end + 1];
+    line[end] = '\0';
+
+    ///Skip leading spaces and the opening parenthesis
+    char *command = line;
+
+    while (*command == ' ' || *command == '\t')
+    {
+        command++;
+    }
+
+    command++;
+
+    ///Parse the redirection arguments
+    char *redirection_args[MAX_ARGS];
+    int redirection_argsc;
+
+    parse_command(redirections, redirection_args, &redirection_argsc);
+
+    ///Check that the suffix contains only redirection pairs
+    for (int i = 0; i < redirection_argsc; i += 2)
+    {
+        if ((strcmp(redirection_args[i], "<") != 0 &&
+             strcmp(redirection_args[i], ">") != 0 &&
+             strcmp(redirection_args[i], ">>") != 0) ||
+            i + 1 >= redirection_argsc)
+        {
+            fprintf(stderr, "Invalid subshell redirection\n");
+            return;
+        }
+    }
+
+    ///Reserve three arguments for the shell executable
+    if (redirection_argsc + 3 >= MAX_ARGS)
+    {
+        fprintf(stderr, "Too many arguments\n");
+        return;
+    }
+
+    char *args[MAX_ARGS];
+
+    ///Execute the subshell using the existing -c option
+    args[0] = "/proc/self/exe";
+    args[1] = "-c";
+    args[2] = command;
+
+    ///Add the redirection arguments
+    for (int i = 0; i < redirection_argsc; i++)
+    {
+        args[i + 3] = redirection_args[i];
+    }
+
+    args[redirection_argsc + 3] = NULL;
+
+    ///Reuse Part 8's combined redirection implementation
+    launch_program_with_redirection(args, redirection_argsc + 3);
 }

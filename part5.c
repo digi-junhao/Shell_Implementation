@@ -141,12 +141,18 @@ void execute_single_command(char line[], char lwd[])
         }
     }
 
+        ///Part 8: Subshells with redirection
+    else if (find_subshell_end(line) != -1 &&
+             command_with_redirection(line))
+    {
+        run_subshell_with_redirection(line);
+    }
+    
     ///Part 2: Redirection
     else if (command_with_redirection(line))
     {
         parse_command(line, args, &argsc);
         launch_program_with_redirection(args, argsc);
-        reap();
     }
 
     ///Part 1: Basic command

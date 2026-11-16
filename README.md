@@ -1610,3 +1610,60 @@ This confirmed that globbing works alongside file redirection.
 - More advanced shell features such as background job control, command history and tab completion have not been implemented.
 
 Overall, these extensions improve the shell's flexibility by supporting multiple file redirections in one command and automatically expanding wildcard filename patterns.
+
+
+## Final Audit Improvements
+
+Following integration testing, several improvements were made to the shell.
+
+### Process management
+
+Removed a redundant `reap()` call after `launch_program_with_redirection()`, as the function already waits for its child process.
+
+### Redirection validation
+
+Added checks to `child_with_multiple_redirections()` to reject malformed redirection syntax before opening any files.
+
+For example:
+
+```bash
+echo hello > < output.txt
+```
+
+Now produces an error instead of attempting to create an incorrectly named file.
+
+### Subshell redirection
+
+Extended the shell to support input and output redirection around subshells, including nested subshells.
+
+Examples:
+
+```bash
+(echo hello) > output.txt
+(cat) < input.txt > output.txt
+((echo nested) | cat) > output.txt
+```
+
+The implementation uses `find_subshell_end()` to identify the outer subshell and `run_subshell_with_redirection()` to apply redirection using the existing shell execution functions.
+
+Subshell redirection was also integrated into pipelines.
+
+### Compilation
+
+Compile the shell on Linux using:
+
+```bash
+gcc -Wall -Wextra *.c -o s3
+```
+
+Run the shell using:
+
+```bash
+./s3
+```
+
+The compiled `s3` executable is excluded from version control using `.gitignore`, ensuring the executable is built from the latest source code.
+
+### Known limitations
+
+The shell does not fully support quoted strings or escaping special characters. In particular, semicolons, pipes and wildcard characters inside quotation marks may still be interpreted as shell syntax.

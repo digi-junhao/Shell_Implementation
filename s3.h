@@ -105,4 +105,8 @@ int contains_wildcard(char word[]);
 
 void child_with_globbing(char *args[], int argsc);
 
+int find_subshell_end(char line[]);
+
+void run_subshell_with_redirection(char line[]);
+
 #endif
